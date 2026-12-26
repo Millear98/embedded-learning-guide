@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>网页计算器</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: Arial, Helvetica, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      min-height: 100vh;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      background: #10131a;
+      color: #f5f7fb;
+    }
+
+    .calculator {
+      width: min(92vw, 380px);
+      padding: 18px;
+      border: 1px solid #303846;
+      border-radius: 18px;
+      background: #1a1f29;
+      box-shadow: 0 18px 45px rgba(0, 0, 0, 0.35);
+    }
+
+    #display {
+      width: 100%;
+      height: 96px;
+      margin-bottom: 14px;
+      border: 0;
+      border-radius: 12px;
+      background: #0d1117;
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      overflow: hidden;
+      padding: 12px 16px;
+      font-size: 2.5rem;
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    .keys {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    button {
+      min-height: 62px;
+      border: 0;
+      border-radius: 10px;
+      background: #2a313e;
+      color: #f7f8fa;
+      font-size: 1.35rem;
+      cursor: pointer;
+      transition: background 120ms ease, transform 80ms ease;
+    }
+
+    button:hover {
+      background: #394252;
+    }
+
+    button:active {
+      transform: translateY(1px);
+      background: #454f61;
+    }
+
+    button.operator {
+      background: #315f85;
+    }
+
+    button.operator:hover {
+      background: #3d739f;
+    }
+
+    button.equals {
+      background: #2f7d69;
+    }
+
+    button.equals:hover {
+      background: #3b947d;
+    }
+
+    button.utility {
+      background: #4a3b58;
+    }
+
+    button.utility:hover {
+      background: #625071;
+    }
+  </style>
+</head>
+<body>
+  <main class="calculator" aria-label="网页计算器">
+    <div id="display" role="textbox" aria-live="polite" aria-label="计算结果">0</div>
+    <div class="keys">
+      <button class="utility" data-action="clear" aria-label="清空">AC</button>
+      <button data-value="(" aria-label="左括号">(</button>
+      <button data-value=")" aria-label="右括号">)</button>
+      <button class="utility" data-action="backspace" aria-label="退格">退格</button>
+
+      <button data-value="7">7</button>
+      <button data-value="8">8</button>
+      <button data-value="9">9</button>
+      <button class="operator" data-value="/">/</button>
+
+      <button data-value="4">4</button>
+      <button data-value="5">5</button>
+      <button data-value="6">6</button>
+      <button class="operator" data-value="*">*</button>
+
+      <button data-value="1">1</button>
+      <button data-value="2">2</button>
+      <button data-value="3">3</button>
+      <button class="operator" data-value="-">-</button>
+
+      <button data-value="0">0</button>
+      <button data-value=".">.</button>
+      <button class="equals" data-action="evaluate" aria-label="等号">=</button>
+      <button class="operator" data-value="+">+</button>
+    </div>
+  </main>
+
+  <script>
+    const display = document.getElementById("display");
+    let expression = "";
+    let hasError = false;
+
+    function updateDisplay(text = expression || "0") {
+      display.textContent = text;
+      const length = text.length;
+      let size = 2.5;
+      if (length > 10) size = Math.max(1.05, 2.5 - (length - 10) * 0.09);
+      display.style.fontSize = size + "rem";
+    }
+
+    function appendValue(value) {
+      if (hasError) {
+        expression = "";
+        hasError = false;
+      }
+      expression += value;
+      updateDisplay();
+    }
+
+    function clearExpression() {
+      expression = "";
+      hasError = false;
+      updateDisplay();
+    }
+
+    function backspace() {
+      if (hasError) {
+        clearExpression();
+        return;
+      }
+      expression = expression.slice(0, -1);
+      updateDisplay();
+    }
+
+    function tokenize(input) {
+      const tokens = [];
+      let number = "";
+
+      for (const char of input) {
+        if (/\d|\./.test(char)) {
+          number += char;
+        } else if ("+-*/()".includes(char)) {
+          if (number !== "") {
+            if ((number.match(/\./g) || []).length > 1) {
+              throw new Error("Invalid number");
+            }
+            if (number === "." || number.endsWith(".") && number.length === 1) {
+              throw new Error("Invalid number");
+            }
+            tokens.push({ type: "number", value: Number(number) });
+            number = "";
+          }
+          tokens.push({ type: "operator", value: char });
+        } else {
+          throw new Error("Invalid character");
+        }
+      }
+
+      if (number !== "") {
+        if ((number.match(/\./g) || []).length > 1 || number === ".") {
+          throw new Error("Invalid number");
+        }
+        tokens.push({ type: "number", value: Number(number) });
+      }
+
+      return tokens;
+    }
+
+    function evaluateExpression(input) {
+      if (!input.trim()) throw new Error("Empty expression");
+
+      const tokens = tokenize(input);
+      let index = 0;
+
+      function parsePrimary() {
+        const token = tokens[index];
+        if (!token) throw new Error("Incomplete expression");
+
+        if (token.type === "operator" && token.value === "+") {
+          index++;
+          return parsePrimary();
+        }
+        if (token.type === "operator" && token.value === "-") {
+          index++;
+          return -parsePrimary();
+        }
+        if (token.type === "operator" && token.value === "(") {
+          index++;
+          const value = parseAdditive();
+          if (!tokens[index] || tokens[index].value !== ")") {
+            throw new Error("Mismatched parentheses");
+          }
+          index++;
+          return value;
+        }
+        if (token.type === "number") {
+          index++;
+          return token.value;
+        }
+        throw new Error("Incomplete expression");
+      }
+
+      function parseMultiplicative() {
+        let value = parsePrimary();
+        while (tokens[index] && (tokens[index].value === "*" || tokens[index].value === "/")) {
+          const operator = tokens[index].value;
+          index++;
+          const right = parsePrimary();
+          if (operator === "/" && right === 0) {
+            throw new Error("Division by zero");
+          }
+          value = operator === "*" ? value * right : value / right;
+        }
+        return value;
+      }
+
+      function parseAdditive() {
+        let value = parseMultiplicative();
+        while (tokens[index] && (tokens[index].value === "+" || tokens[index].value === "-")) {
+          const operator = tokens[index].value;
+          index++;
+          const right = parseMultiplicative();
+          value = operator === "+" ? value + right : value - right;
+        }
+        return value;
+      }
+
+      const result = parseAdditive();
+      if (tokens[index]) throw new Error("Mismatched parentheses");
+      if (!Number.isFinite(result)) throw new Error("Invalid result");
+      return result;
+    }
+
+    function formatResult(result) {
+      if (Object.is(result, -0)) return "0";
+      return Number.isInteger(result)
+        ? String(result)
+        : String(Number(result.toPrecision(12)));
+    }
+
+    function evaluate() {
+      try {
+        const result = evaluateExpression(expression);
+        expression = formatResult(result);
+        hasError = false;
+        updateDisplay(expression);
+      } catch (error) {
+        expression = "";
+        hasError = true;
+        updateDisplay("错误");
+      }
+    }
+
+    document.querySelector(".keys").addEventListener("click", (event) => {
+      const button = event.target.closest("button");
+      if (!button) return;
+      if (button.dataset.value) appendValue(button.dataset.value);
+      if (button.dataset.action === "clear") clearExpression();
+      if (button.dataset.action === "backspace") backspace();
+      if (button.dataset.action === "evaluate") evaluate();
+    });
+
+    document.addEventListener("keydown", (event) => {
+      if (/^\d$/.test(event.key) || "+-*/().".includes(event.key)) {
+        event.preventDefault();
+        appendValue(event.key);
+      } else if (event.key === "Enter" || event.key === "=") {
+        event.preventDefault();
+        evaluate();
+      } else if (event.key === "Backspace") {
+        event.preventDefault();
+        backspace();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        clearExpression();
+      } else if (event.key.toLowerCase() === "x") {
+        event.preventDefault();
+        appendValue("*");
+      }
+    });
+  </script>
+</body>
+</html>
